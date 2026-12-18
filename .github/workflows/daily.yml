@@ -64,7 +64,7 @@ jobs:
         run: |
           M="${{ inputs.mode }}"; [ -z "$M" ] && M="${{ vars.DAILY_MODE }}"; [ -z "$M" ] && M="review-only"
           echo "mode=$M" >> "$GITHUB_OUTPUT"; echo "Режим: $M"
-          P="${{ inputs.llm }}"; [ -z "$P" ] && P="${{ vars.LLM_PROVIDER }}"; [ -z "$P" ] && P="kie"
+          P="${{ inputs.llm }}"; [ -z "$P" ] && P="${{ vars.LLM_PROVIDER }}"; [ -z "$P" ] && P="claude"
           echo "llm=$P" >> "$GITHUB_OUTPUT"; echo "Сцену пишет: $P"
 
       - name: Системные пакеты (ffmpeg, эмодзи-шрифт, библиотеки браузера)
