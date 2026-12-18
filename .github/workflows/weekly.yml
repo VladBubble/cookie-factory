@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: read
+  actions: write
 
 env:
   CLAUDE_CODE_VERSION: "2.1.337"
@@ -37,6 +38,17 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/rc" && "$RUNNER_TEMP/rc/bin/pip" install -q cryptography==51.0.1 pyzipper==0.4.0
           echo "RC_PY=$RUNNER_TEMP/rc/bin/python" >> "$GITHUB_ENV"
           "$RUNNER_TEMP/rc/bin/python" scripts/repo_crypt.py unlock
+      - name: Сторож выкладки дня
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          T=$(date -u +%F); H=$(date -u +%H)
+          LAST=$(python3 -c "import json;print(json.load(open('data/daily_state_cookie.json')).get('last_ok',''))" 2>/dev/null || true)
+          if [ "$H" -ge 13 ] && [ "$LAST" != "$T" ]; then
+            ACTIVE=$(gh run list -w daily.yml -L 10 --json status,createdAt -q "[.[]|select(.createdAt|startswith(\"$T\"))|select(.status!=\"completed\")]|length")
+            TODAY=$(gh run list -w daily.yml -L 20 --json createdAt -q "[.[]|select(.createdAt|startswith(\"$T\"))]|length")
+            if [ "$ACTIVE" = "0" ] && [ "$TODAY" -lt 3 ]; then gh workflow run daily.yml && echo "сторож: запустил daily"; else echo "сторож: daily идёт или попыток уже $TODAY"; fi
+          else echo "сторож: в порядке или рано"; fi
       - name: Ворота (нужен ли прогон)
         id: gate
         run: python3 scripts/weekly_cookie.py gate --event "${{ github.event_name }}"
