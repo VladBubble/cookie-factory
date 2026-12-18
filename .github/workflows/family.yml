@@ -1,6 +1,8 @@
 name: family
 
 on:
+  schedule:
+    - cron: "23 12 * * *"   # каждый день: собрать 1 серию из очереди недели (review → Telegram)
   workflow_dispatch:
     inputs:
       n:
@@ -108,7 +110,7 @@ jobs:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ steps.mode.outputs.llm == 'claude' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
         run: |
           export REMOTION_CONCURRENCY="$(nproc)"
-          mkdir -p out/logs; set +e; python scripts/family_run.py --n "${{ inputs.n || '1' }}" --theme "${{ inputs.theme || 'mix' }}" --report out/daily_report.json > out/logs/family.log 2>&1; c=$?; echo "family: код $c (подробности — в архиве артефакта)"; exit $c
+          mkdir -p out/logs; set +e; python scripts/family_run.py --n "${{ github.event_name == 'schedule' && '0' || inputs.n || '1' }}" --build 1 --theme "${{ inputs.theme || 'mix' }}" --report out/daily_report.json > out/logs/family.log 2>&1; c=$?; echo "family: код $c (подробности — в архиве артефакта)"; exit $c
 
       - name: Видео и отчёты — архив с паролем
         if: always()
