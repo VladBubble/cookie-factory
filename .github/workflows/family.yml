@@ -1,0 +1,155 @@
+name: family
+
+on:
+  workflow_dispatch:
+    inputs:
+      n:
+        description: "Сколько серий"
+        default: "1"
+      theme:
+        description: "mix | useful | mystic | trash"
+        default: "mix"
+      llm:
+        description: "Кто пишет сценарий: claude (подписка) | kie"
+        default: "claude"
+
+concurrency:
+  group: cookie-family
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  CLAUDE_CODE_VERSION: "2.1.337"
+  PYTHONUTF8: "1"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  family:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 50
+      - name: Расшифровать репозиторий
+        env:
+          REPO_CRYPT_KEY: ${{ secrets.REPO_CRYPT_KEY }}
+        run: |
+          if [ -z "$REPO_CRYPT_KEY" ]; then echo "::error title=Нет ключа шифрования::секрет REPO_CRYPT_KEY не задан — ничего не делаю"; exit 1; fi
+          python3 -m venv "$RUNNER_TEMP/rc" && "$RUNNER_TEMP/rc/bin/pip" install -q cryptography==51.0.1 pyzipper==0.4.0
+          echo "RC_PY=$RUNNER_TEMP/rc/bin/python" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/rc/bin/python" scripts/repo_crypt.py unlock
+
+      - name: Режим
+        id: mode
+        run: |
+          echo "mode=review-only" >> "$GITHUB_OUTPUT"
+          P="${{ inputs.llm }}"; [ -z "$P" ] && P="claude"
+          echo "llm=$P" >> "$GITHUB_OUTPUT"; echo "Сценарий пишет: $P"
+
+      - name: Системные пакеты (ffmpeg, эмодзи-шрифт, библиотеки браузера)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-noto-color-emoji \
+            libnss3 libdbus-1-3 libatk1.0-0 libgbm-dev libasound2t64 libxrandr2 libxkbcommon-dev \
+            libxfixes3 libxcomposite1 libxdamage1 libatk-bridge2.0-0 libpango-1.0-0 libcairo2 libcups2
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Python-пакеты
+        run: python -m pip install numpy pillow faster-whisper scipy
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: video/package-lock.json
+      - name: Node-пакеты и браузер Remotion
+        working-directory: video
+        run: |
+          npm ci --no-audit --no-fund
+          npx remotion browser ensure
+
+      - name: Claude Code CLI
+        if: steps.mode.outputs.llm == 'claude'
+        run: |
+          npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
+          claude --version
+          python3 scripts/cloud.py trust
+
+      - name: Кэш моделей и кэш озвучки/музыки
+        uses: actions/cache@v5
+        with:
+          path: |
+            models
+            out/cache
+          key: cookie-models-${{ hashFiles('scripts/fetch_models.py') }}-${{ github.run_id }}
+          restore-keys: cookie-models-${{ hashFiles('scripts/fetch_models.py') }}-
+
+      - name: Модель whisper (тайминги слов)
+        run: |
+          python - <<'PY'
+          from faster_whisper.utils import download_model
+          download_model("small", cache_dir="models/whisper")
+          print("whisper small готов")
+          PY
+
+      - name: Серии
+        id: daily
+        timeout-minutes: 150
+        env:
+          KIE_API_KEY: ${{ secrets.KIE_API_KEY }}
+          LLM_PROVIDER: ${{ steps.mode.outputs.llm }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ steps.mode.outputs.llm == 'claude' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+        run: |
+          export REMOTION_CONCURRENCY="$(nproc)"
+          mkdir -p out/logs; set +e; python scripts/family_run.py --n "${{ inputs.n || '1' }}" --theme "${{ inputs.theme || 'mix' }}" --report out/daily_report.json > out/logs/family.log 2>&1; c=$?; echo "family: код $c (подробности — в архиве артефакта)"; exit $c
+
+      - name: Видео и отчёты — архив с паролем
+        if: always()
+        env:
+          ARTIFACT_PASSWORD: ${{ secrets.ARTIFACT_PASSWORD }}
+        run: |
+          mkdir -p out/art
+          "$RC_PY" scripts/repo_crypt.py pack out/art/cookie.zip 'review/*.mp4' 'review/*.json' out/daily_report.json 'out/logs/*.log' > /dev/null || true
+
+      - name: Архив — артефакт на 3 дня
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cookie-shorts-${{ github.run_id }}
+          path: out/art/cookie.zip
+          retention-days: 3
+          if-no-files-found: ignore
+
+      - name: Сохранить данные (очередь, статусы, журналы — без mp4)
+        if: always()
+        env:
+          REPO_CRYPT_KEY: ${{ secrets.REPO_CRYPT_KEY }}
+        run: |
+          git config user.name "cookie-bot"
+          git config user.email "cookie-bot@users.noreply.github.com"
+          for p in data logs video/public/scenes; do [ -e "$p" ] && git add -A -- "$p"; done
+          git add -A -- video/src/episodes/cw_* 2>/dev/null || true
+          git checkout -q -- video/src/episodes/index.tsx 2>/dev/null || true
+          git add -f -- review/*.json 2>/dev/null || true
+          if git diff --cached --quiet; then echo "Данные не менялись."; exit 0; fi
+          git commit -q -m "Облако: данные $(date -u +%F)"
+          for i in 1 2 3; do
+            if git pull -q --rebase --autostash origin main && git push -q origin HEAD:main; then exit 0; fi
+            sleep $((i * 10))
+          done
+          echo "::error title=Данные не сохранены::push не прошёл 3 раза"
+          exit 1
+
+      - name: Отчёт и ролики в Telegram (если настроен)
+        if: always()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python3 scripts/notify_tg.py daily out/daily_report.json
