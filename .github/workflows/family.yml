@@ -2,7 +2,7 @@ name: family
 
 on:
   schedule:
-    - cron: "23 12 * * *"   # каждый день: собрать 1 серию из очереди недели (review → Telegram)
+    - cron: "15 15 * * *"   # каждый день: собрать 1 серию из очереди недели (review → Telegram)
   workflow_dispatch:
     inputs:
       n:
