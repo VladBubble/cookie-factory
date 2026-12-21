@@ -1,0 +1,52 @@
+name: ig_publish
+
+# Instagram @cookiewars.play нашим приложением Meta «Cookie Wars Autopost»: контейнеры из data/ig_queue.json
+# (видео без нашей музыки + трек библиотеки IG + своя обложка) публикуются, когда наступает слот (scripts/publish_ig.py due)
+on:
+  schedule:
+    - cron: "17 * * * *"
+    - cron: "47 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: cookie-ig
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  ig:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - name: Расшифровать репозиторий
+        env:
+          REPO_CRYPT_KEY: ${{ secrets.REPO_CRYPT_KEY }}
+        run: |
+          if [ -z "$REPO_CRYPT_KEY" ]; then echo "::error title=Нет ключа шифрования::секрет REPO_CRYPT_KEY не задан"; exit 1; fi
+          python3 -m venv "$RUNNER_TEMP/rc" && "$RUNNER_TEMP/rc/bin/pip" install -q cryptography==51.0.1 pyzipper==0.4.0
+          "$RUNNER_TEMP/rc/bin/python" scripts/repo_crypt.py unlock
+      - name: Публикация
+        env:
+          IG_PAGE_TOKEN: ${{ vars.DAILY_MODE == 'publish' && secrets.IG_PAGE_TOKEN || '' }}
+          IG_USER_ID: ${{ vars.IG_USER_ID }}
+          KIE_API_KEY: ${{ secrets.KIE_API_KEY }}
+        run: |
+          [ -f data/ig_queue.json ] || { echo "очереди нет"; exit 0; }
+          python3 -c "import json,sys;sys.exit(0 if any(x.get('status')=='ready' for x in json.load(open('data/ig_queue.json'))) else 3)" || { echo "нечего публиковать"; exit 0; }
+          python3 scripts/publish_ig.py due > out_ig.log 2>&1; c=$?; grep -v -i "token" out_ig.log | tail -20; exit $c
+      - name: Сохранить очередь
+        if: always()
+        env:
+          REPO_CRYPT_KEY: ${{ secrets.REPO_CRYPT_KEY }}
+        run: |
+          git config user.name "cookie-bot"
+          git config user.email "cookie-bot@users.noreply.github.com"
+          for f in data/ig_queue.json data/ig_music_used.json; do [ -e "$f" ] && git add -A -- "$f"; done
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -q -m "Облако: Instagram $(date -u +%F)"
+          for i in 1 2 3; do git pull -q --rebase --autostash origin main && git push -q origin HEAD:main && exit 0; sleep 10; done
