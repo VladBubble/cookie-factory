@@ -102,7 +102,8 @@ jobs:
           python3 scripts/cloud.py trust
 
       - name: Кэш моделей и кэш озвучки/музыки
-        uses: actions/cache@v5
+        id: kcache
+        uses: actions/cache/restore@v5
         with:
           path: |
             models
@@ -123,6 +124,8 @@ jobs:
         timeout-minutes: 180
         env:
           KIE_API_KEY: ${{ secrets.KIE_API_KEY }}
+          CF_AI_TOKEN: ${{ secrets.CF_AI_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
           ARA_API_KEY: ${{ steps.mode.outputs.mode == 'publish' && secrets.ARA_API_KEY || '' }}
           IG_PAGE_TOKEN: ${{ steps.mode.outputs.mode == 'publish' && secrets.IG_PAGE_TOKEN || '' }}
           IG_USER_ID: ${{ vars.IG_USER_ID }}
@@ -180,3 +183,12 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python3 scripts/notify_tg.py daily out/daily_report.json
+
+      - name: Сохранить кэш озвучки/музыки (всегда, даже при браке — чтобы не платить kie повторно)
+        if: always()
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            models
+            out/cache
+          key: cookie-models-${{ hashFiles('scripts/fetch_models.py') }}-${{ github.run_id }}

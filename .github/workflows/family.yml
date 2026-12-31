@@ -106,6 +106,8 @@ jobs:
         timeout-minutes: 150
         env:
           KIE_API_KEY: ${{ secrets.KIE_API_KEY }}
+          CF_AI_TOKEN: ${{ secrets.CF_AI_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
           LLM_PROVIDER: ${{ steps.mode.outputs.llm }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ steps.mode.outputs.llm == 'claude' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
         run: |

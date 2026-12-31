@@ -35,6 +35,8 @@ jobs:
           IG_PAGE_TOKEN: ${{ vars.DAILY_MODE == 'publish' && secrets.IG_PAGE_TOKEN || '' }}
           IG_USER_ID: ${{ vars.IG_USER_ID }}
           KIE_API_KEY: ${{ secrets.KIE_API_KEY }}
+          CF_AI_TOKEN: ${{ secrets.CF_AI_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
         run: |
           [ -f data/ig_queue.json ] || { echo "очереди нет"; exit 0; }
           python3 -c "import json,sys;sys.exit(0 if any(x.get('status')=='ready' for x in json.load(open('data/ig_queue.json'))) else 3)" || { echo "нечего публиковать"; exit 0; }
